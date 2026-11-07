@@ -53,8 +53,32 @@ class ReadText(unittest.TestCase):
         self.assertEqual(result.tracking, ["1Z999AA10123456784"])
         self.assertGreater(result.confidence, 50)
 
+    def test_reads_light_text_on_a_dark_theme(self):
+        img = Image.new("RGB", (420, 110), (18, 22, 26))
+        ImageDraw.Draw(img).text((20, 20), "391 ARTISTS", fill=(235, 235, 235), font=ImageFont.load_default(size=44))
+        self.assertEqual(ocr.read_text(img).text, "391 ARTISTS")
+
+    def test_dark_crops_are_inverted(self):
+        out = ocr._prepare(Image.new("RGB", (40, 40), (10, 10, 10)), 1, False, False)
+        self.assertGreater(out.getpixel((5, 5)), 128)
+
     def test_blank_image_has_no_text(self):
         self.assertEqual(ocr.read_text(Image.new("RGB", (300, 300), "white")).text, "")
+
+
+class Ranking(unittest.TestCase):
+    def word(self, text, conf):
+        return ocr.Word(text, conf, 0, 0, 1, 1)
+
+    def test_a_fuller_read_beats_a_cleaner_partial_one(self):
+        partial = ocr.OcrResult("ARTISTS", 96.0, [self.word("ARTISTS", 96)])
+        fuller = ocr.OcrResult("391 ARTISTS", 90.0, [self.word("391", 88), self.word("ARTISTS", 92)])
+        self.assertGreater(ocr._rank(fuller), ocr._rank(partial))
+
+    def test_low_confidence_noise_adds_nothing(self):
+        clean = ocr.OcrResult("ARTISTS", 96.0, [self.word("ARTISTS", 96)])
+        noisy = ocr.OcrResult("ARTISTS ~+aday", 70.0, [self.word("ARTISTS", 96), self.word("~+aday", 30)])
+        self.assertEqual(ocr._rank(noisy), ocr._rank(clean))
 
 
 class Ladder(unittest.TestCase):

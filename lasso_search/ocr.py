@@ -7,18 +7,20 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageFilter, ImageOps, ImageStat
 
 from .platforms import MissingTool
 
 SINGLE_LINE_HEIGHT = 60
 LARGE_IMAGE = 1000
+DARK_BACKGROUND = 128
+MIN_WORD_CONFIDENCE = 60
 UPS_TOKEN = re.compile(r"\b1[Z2][A-Z0-9]{16}\b")
 TOKEN_LIKE = re.compile(r"\b1\S{15,19}(?=\s|$)")
 TOKEN_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 # scale, sharpen, border, alphabet whitelist; order comes from sample measurements
 LADDER = [
-    (3, False, False, False), (3, True, False, False), (2, False, False, False), (2, True, False, False),
+    (2, False, False, False), (3, False, False, False), (3, True, False, False), (2, True, False, False),
     (3, False, True, False), (3, True, True, False), (2, False, True, False),
     (2, False, False, True), (3, False, True, True), (3, False, False, True), (3, True, True, True),
 ]
@@ -80,7 +82,11 @@ def repair_tracking(text: str) -> tuple[str, list[str]]:
 
 
 def _prepare(image: Image.Image, scale: int, sharpen: bool, border: bool) -> Image.Image:
-    out = ImageOps.autocontrast(image.convert("L"), cutoff=1)
+    out = image.convert("L")
+    # tesseract expects dark text on a light page, so flip dark themes
+    if ImageStat.Stat(out).median[0] < DARK_BACKGROUND:
+        out = ImageOps.invert(out)
+    out = ImageOps.autocontrast(out, cutoff=1)
     if scale > 1:
         out = out.resize((image.width * scale, image.height * scale), Image.LANCZOS)
     if sharpen:
@@ -127,7 +133,8 @@ def read_text(image: Image.Image, lang: str = "eng") -> OcrResult:
 
 
 def _rank(result: OcrResult) -> tuple[int, float]:
-    return (len(result.tracking), result.confidence)
+    """Proven numbers first, then confident text, so a clean but partial read can't win."""
+    return (len(result.tracking), sum(len(w.text) * w.conf for w in result.words if w.conf >= MIN_WORD_CONFIDENCE))
 
 
 def _keep_context(text: str, number: str) -> str:

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageStat
 
 Kind = Literal["freehand", "rect", "ellipse"]
 
@@ -48,8 +48,16 @@ def crop(image: Image.Image, sel: Selection) -> Image.Image:
 
 
 def flatten(image: Image.Image) -> Image.Image:
-    """RGB on white, for OCR and upload."""
+    """RGB with masked areas filled in the crop's own background color.
+
+    A fixed white fill would add a false edge around a selection on a dark theme.
+    """
     rgba = image.convert("RGBA")
-    base = Image.new("RGB", rgba.size, (255, 255, 255))
-    base.paste(rgba, mask=rgba.getchannel("A"))
+    alpha = rgba.getchannel("A")
+    rgb = rgba.convert("RGB")
+    fill = (255, 255, 255)
+    if alpha.getbbox():
+        fill = tuple(ImageStat.Stat(rgb, mask=alpha).median)
+    base = Image.new("RGB", rgba.size, fill)
+    base.paste(rgba, mask=alpha)
     return base

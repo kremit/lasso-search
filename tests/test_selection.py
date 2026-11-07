@@ -38,10 +38,15 @@ class Crop(unittest.TestCase):
         out = crop(gradient(), Selection([(5, 5), (15, 15)], "rect"))
         self.assertEqual(out.getpixel((0, 0))[:2], (5, 5))
 
-    def test_flatten_is_rgb_on_white(self):
-        out = flatten(crop(gradient(), Selection([(10, 10), (90, 10), (50, 90)], "freehand")))
+    def test_flatten_fills_with_the_crop_background(self):
+        dark = Image.new("RGB", (100, 100), (20, 30, 40))
+        out = flatten(crop(dark, Selection([(10, 10), (90, 10), (50, 90)], "freehand")))
         self.assertEqual(out.mode, "RGB")
-        self.assertEqual(out.getpixel((0, 79)), (255, 255, 255))
+        self.assertEqual(out.getpixel((0, 79)), (20, 30, 40))
+
+    def test_flatten_of_a_fully_masked_crop_is_white(self):
+        empty = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+        self.assertEqual(flatten(empty).getpixel((5, 5)), (255, 255, 255))
 
 
 class Scale(unittest.TestCase):
