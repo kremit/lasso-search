@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 from . import __version__, hosts
 from .capture import capture_screen, list_monitors
 from .clipboard import copy_image, copy_text
-from .lens import LENS_HOME, lens_url
+from .lens import LENS_HOME, lens_url, write_post_page
 from .ocr import read_codes, read_text
 from .overlay import select_region
 from .paths import cache_dir, purge_old_crops
@@ -44,7 +44,9 @@ def build_parser() -> Parser:
         action.add_argument("--monitor", type=int, help="capture one monitor, counted from 0")
     scan.add_argument("--lang", default="eng", help="tesseract language")
     scan.add_argument("--no-copy", action="store_true", help="leave the clipboard alone")
-    search.add_argument("--upload", action="store_true", help="upload to a public host so Lens opens directly")
+    route = search.add_mutually_exclusive_group()
+    route.add_argument("--upload", action="store_true", help="go through a public image host and get a shareable link")
+    route.add_argument("--no-send", action="store_true", help="copy the selection and open Lens, then paste it yourself")
     return parser
 
 
@@ -96,14 +98,21 @@ def do_search(args, cropped: Image.Image, result: dict) -> int:
         try:
             hosted = hosts.upload_cached(hosts.ImagePaste(), flat_path)
         except hosts.UploadError as e:
-            result["error"] = f"{e}; paste the image into Lens instead"
+            result["error"] = f"{e}; sent the image straight to Lens instead"
         else:
             result.update(host_url=hosted.url, expires_at=hosted.expires_at, lens_url=lens_url(hosted.url))
             webbrowser.open(result["lens_url"])
             return EXIT_OK
     result["copied"] = copy_image(flat_path)
-    result["lens_url"] = LENS_HOME
-    webbrowser.open(LENS_HOME)
+    if args.no_send:
+        result["lens_url"] = LENS_HOME
+        if result["copied"]:
+            print("lasso: selection copied, press Ctrl+V in Lens to search it", file=sys.stderr)
+        else:
+            print(f"lasso: couldn't copy the selection, upload {flat_path} in Lens instead", file=sys.stderr)
+    else:
+        result["lens_url"] = write_post_page(flat_path).as_uri()
+    webbrowser.open(result["lens_url"])
     return EXIT_OK
 
 

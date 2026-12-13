@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import email.message
 import io
@@ -9,11 +10,12 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from PIL import Image
 
 from lasso_search import cli, hosts, lens
+from lasso_search.paths import purge_old_crops
 from lasso_search.selection import Selection
 
 RECT = Selection([(2, 2), (40, 30)], "rect")
@@ -89,6 +91,22 @@ class LensUrl(unittest.TestCase):
         self.assertEqual((query["ep"], query["re"], query["s"], query["hl"], query["gl"]), (["subb"], ["df"], ["4"], ["en"], ["US"]))
 
 
+class PostPage(Temp):
+    def test_page_carries_the_image_to_the_lens_form(self):
+        page = lens.write_post_page(self.png)
+        html = page.read_text()
+        self.assertIn('action="https://lens.google.com/v3/upload"', html)
+        self.assertIn('name="encoded_image"', html)
+        self.assertIn(base64.b64encode(self.png.read_bytes()).decode(), html)
+
+    def test_page_is_private_and_purged_with_the_crops(self):
+        page = lens.write_post_page(self.png)
+        self.assertEqual(page.stat().st_mode & 0o777, 0o600)
+        os.utime(page, (0, 0))
+        purge_old_crops()
+        self.assertFalse(page.exists())
+
+
 class Search(Temp):
     def run_cli(self, *argv, upload=None):
         out = io.StringIO()
@@ -104,13 +122,34 @@ class Search(Temp):
             code = cli.main(list(argv))
         return code, json.loads(out.getvalue())
 
-    def test_nothing_leaves_without_upload(self):
+    def assert_opened_post_page(self, data):
+        self.browser.assert_called_once_with(data["lens_url"])
+        parts = urlsplit(data["lens_url"])
+        self.assertEqual(parts.scheme, "file")
+        self.assertIn("encoded_image", Path(unquote(parts.path)).read_text())
+
+    def test_search_posts_to_lens_without_a_public_host(self):
         code, data = self.run_cli("search", str(self.png))
         self.assertEqual(code, 0)
         self.http.assert_not_called()
         self.copy.assert_called_once()
-        self.browser.assert_called_once_with("https://lens.google.com/")
+        self.assert_opened_post_page(data)
         self.assertIsNone(data["host_url"])
+
+    def test_no_send_stops_at_the_paste_step(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, data = self.run_cli("search", str(self.png), "--no-send")
+        self.assertEqual(code, 0)
+        self.http.assert_not_called()
+        self.copy.assert_called_once()
+        self.browser.assert_called_once_with("https://lens.google.com/")
+        self.assertEqual(list(self.root.glob("lasso-search/*.html")), [])
+        self.assertIn("Ctrl+V", err.getvalue())
+
+    def test_no_send_and_upload_conflict(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["search", str(self.png), "--no-send", "--upload"]), cli.EXIT_USAGE)
 
     def test_upload_opens_lens_on_the_hosted_image(self):
         code, data = self.run_cli("search", str(self.png), "--upload")
@@ -120,12 +159,12 @@ class Search(Temp):
         self.assertIn("uploadbyurl", data["lens_url"])
         self.assertTrue(data["expires_at"])
 
-    def test_failed_upload_falls_back_to_the_manual_flow(self):
+    def test_failed_upload_falls_back_to_posting_the_image(self):
         err = urllib.error.HTTPError("u", 429, "limit", email.message.Message(), io.BytesIO(b"{}"))
         code, data = self.run_cli("search", str(self.png), "--upload", upload={"side_effect": err})
         self.assertEqual(code, 0)
         self.assertIn("limit", data["error"])
-        self.browser.assert_called_once_with("https://lens.google.com/")
+        self.assert_opened_post_page(data)
         self.copy.assert_called_once()
 
 

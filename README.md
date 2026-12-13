@@ -27,8 +27,9 @@ X11 is tested. Wayland is ported but untested, and Mac and Windows are the next 
 lasso scan                # capture the screen, circle something, copy its text
 lasso scan receipt.png    # the same on an image file
 lasso scan --monitor 1    # capture one monitor, counted from 0
-lasso search              # circle something and paste it into Google Lens
-lasso search --upload     # open Lens directly through a public upload
+lasso search              # circle something and open it in Google Lens
+lasso search --upload     # the same, and print a public link you can share as host_url
+lasso search --no-send    # copy it and open Lens, then paste it yourself with Ctrl+V
 ```
 
 Drag to draw freehand. Hold Ctrl for a rectangle or Ctrl+Shift for an ellipse. Esc or right click cancels.
@@ -37,7 +38,7 @@ Drag to draw freehand. Hold Ctrl for a rectangle or Ctrl+Shift for an ellipse. E
 
 ## Privacy
 
-Nothing leaves your machine unless you pass `--upload`. Without it, `search` copies the crop to your clipboard and opens Lens for you to paste.
+`scan` runs entirely on your machine. `search` sends the crop to Google: it opens a local page that posts the image to Lens from your browser. It also copies the crop to your clipboard, so if Lens doesn't take it you can paste it at [images.google.com](https://images.google.com). With `--no-send`, nothing leaves your machine until you paste. The Lens upload address isn't a published API and could change.
 
 `--upload` sends the crop to [imagepaste.org](https://imagepaste.org). The result is a public link anyone with the URL can open for **7 days**, and it can't be deleted or shortened from here. Don't use it on anything sensitive. imagepaste.org has no published API, so this uses the same call as its web page and could stop working. An identical image reuses its existing link.
 
